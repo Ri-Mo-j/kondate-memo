@@ -256,12 +256,13 @@
   function undoDelete() {
     const { dish, index } = undos[undos.length - 1];
     const dishes = load();
-    dishes.splice(index, 0, dish);
+    // 削除後にバックアップから同じ料理が戻っていたら、二重にしない
+    if (!dishes.some(d => isDish(d) && d.id === dish.id)) dishes.splice(index, 0, dish);
     if (!save(dishes)) return;
     undos.pop();
     keepList(render);
-    if (undos.length) showToast(`「${short(dish.name)}」を戻しました`);
-    else $('toast').hidden = true;
+    // 最後の1件でもお知らせは残す。すぐ消すと、押しすぎたとき下の「削除」に当たる
+    showToast(`「${short(dish.name)}」を戻しました`);
   }
 
   function setToday(id, on) {

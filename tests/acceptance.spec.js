@@ -293,6 +293,111 @@ test.describe('データ', () => {
   });
 });
 
+test.describe('削除を戻す(積み重ね)', () => {
+  const add = async (page, name) => {
+    if (!await page.locator('#name').isVisible()) await page.locator('#addForm summary').tap();
+    await page.locator('#name').fill(name);
+    await btn(page, '登録する').tap();
+  };
+
+  test('絞り込み中の連続削除・途中の登録・想定外の要素があっても、新しい順に正しい位置へ戻る', async ({ page, server }) => {
+    const before = [null, ...DISHES, { id: 4, name: '冷奴', tags: ['和食'] }];
+    await openWith(page, server, { [D]: before });
+    await chip(page, '和食').tap();
+    await btn(page, '親子丼を削除').tap();
+    await btn(page, '肉じゃがを削除').tap();
+    await add(page, 'そば');
+    await btn(page, '冷奴を削除').tap();
+    const order = [];
+    for (let i = 0; i < 3; i++) {
+      await btn(page, '削除を戻す').tap();
+      order.push((await stored(page, D)).filter(Boolean).map(d => d.name));
+    }
+    expect(order).toEqual([
+      ['タンドリーチキン', '冷奴', 'そば'],
+      ['肉じゃが', 'タンドリーチキン', '冷奴', 'そば'],
+      ['肉じゃが', '親子丼', 'タンドリーチキン', '冷奴', 'そば'],
+    ]);
+    expect((await stored(page, D)).slice(0, 5)).toEqual(before);
+    await expect(btn(page, '削除を戻す')).toBeHidden();
+  });
+
+  test('戻す途中で保存に失敗しても、もう一度押せば戻せる', async ({ page, server }) => {
+    await openWith(page, server, { [D]: DISHES });
+    await btn(page, '肉じゃがを削除').tap();
+    await btn(page, '親子丼を削除').tap();
+    await page.evaluate(() => { window.realSet = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('quota'); }; });
+    await btn(page, '削除を戻す').tap();
+    await expect(page.locator('#toast')).toContainText('保存できませんでした');
+    await page.evaluate(() => { Storage.prototype.setItem = window.realSet; });
+    await undoAll(page);
+    expect(await stored(page, D)).toEqual(DISHES);
+  });
+
+  test('お知らせが消えた後の別のお知らせに、古い「削除を戻す」は出ない', async ({ page, server }) => {
+    await page.clock.install();
+    await openWith(page, server, { [D]: DISHES });
+    await btn(page, '肉じゃがを削除').tap();
+    await page.clock.runFor(5000);
+    await btn(page, '親子丼を削除').tap(); // ここから数え直す
+    await page.clock.runFor(5000);
+    await expect(btn(page, '削除を戻す')).toBeVisible();
+    await page.clock.runFor(60000);
+    await expect(page.locator('#toast')).toBeHidden();
+    await add(page, 'そば');
+    await expect(page.locator('#toast')).toContainText('登録しました');
+    await expect(btn(page, '削除を戻す')).toBeHidden();
+    await expect(names(page)).toHaveText(['タンドリーチキン', 'そば']);
+  });
+
+  test('削除した料理をバックアップから読み込んだ後に「削除を戻す」を押しても、二重にならない', async ({ page, server }) => {
+    await openWith(page, server, { [D]: DISHES });
+    await page.locator('#backup summary').tap();
+    await page.locator('#backupText').fill(JSON.stringify({ app: 'kondate-memo', version: 1, dishes: DISHES, log: [] }));
+    await btn(page, '親子丼を削除').tap();
+    await btn(page, '読み込む').tap();
+    await expect(names(page)).toHaveCount(3);
+    await undoAll(page);
+    expect((await stored(page, D)).map(d => d.id).sort()).toEqual([1, 2, 3]);
+  });
+
+  test('「削除を戻す」を1回多く押しても、下にある別の料理を消さない', async ({ page, server }) => {
+    await openWith(page, server, { [D]: many(40, () => []) });
+    await btn(page, '料理0を削除').tap();
+    await btn(page, '料理1を削除').tap();
+    const b = await btn(page, '削除を戻す').boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    // お知らせの下に、どれかの「削除」が重なる位置までスクロールしておく
+    await page.evaluate(y => {
+      const r = document.querySelectorAll('#list .del')[20].getBoundingClientRect();
+      scrollBy(0, r.top + r.height / 2 - y);
+    }, y);
+    for (let i = 0; i < 3; i++) await page.touchscreen.tap(x, y);
+    expect((await stored(page, D)).map(d => d.name)).toEqual(many(40).map(d => d.name));
+  });
+});
+
+test.describe('位置の補正', () => {
+  const y = (page, name) => page.locator('#list li', { has: page.getByText(name, { exact: true }) }).evaluate(e => e.getBoundingClientRect().top);
+
+  test('一覧の途中で削除・戻す・別の行の「今日つくる」をしても、上の行の位置が変わらない', async ({ page, server }) => {
+    await openWith(page, server, { [D]: many(60, i => [`長めの名前のタグ${i}`]) }); // 削除でタグのチップも減る
+    await btn(page, '料理30を削除').scrollIntoViewIfNeeded();
+    const before = await y(page, '料理29');
+    for (const name of ['料理30を削除', '料理31を削除', '削除を戻す', '削除を戻す', '料理31を今日つくる', '料理30を今日つくる']) {
+      await btn(page, name).evaluate(e => e.click()); // Playwrightの自動スクロールを挟まない
+      expect(Math.abs(await y(page, '料理29') - before), name).toBeLessThan(3);
+    }
+  });
+
+  test('一番上にいるときは、選んだ料理が「今日の献立」に見えたままになる', async ({ page, server }) => {
+    await openWith(page, server, { [D]: DISHES });
+    await btn(page, '親子丼を今日つくる').tap();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await expect(btn(page, '親子丼を今日の献立から取り消す')).toBeInViewport();
+  });
+});
+
 test.describe('不安定な通信', () => {
   // Service Workerを使うため、tests/pwa.spec.js と同じくChromiumだけで行う
   test.skip(({ browserName }) => browserName !== 'chromium', 'Service WorkerはChromiumで確認する');

@@ -14,7 +14,8 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; background: #fafaf7; color: #222;
-    padding: calc(12px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); overflow-wrap: anywhere;
+    overflow-anchor: none; /* 位置の補正はkeepList()に統一する(iPhoneには自動補正がない版がある) */ }
   h1 { font-size: 1.3rem; margin: 4px 0 12px; }
   h2 { font-size: 1rem; margin: 0; }
   p { margin: 8px 0; }
@@ -50,6 +51,8 @@
   .chip-x { border: none; background: none; }
   .toast { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 568px; margin: 0 auto;
     display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #222; color: #fff; border-radius: 8px; padding: 8px 14px; min-height: 60px; }
+  /* 3行までに収め、下の余白(88px)からはみ出して操作を隠さないようにする */
+  #toastText { font-size: 0.9rem; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .toast button { flex-shrink: 0; background: none; border-color: #fff; color: #fff; }
 </style>
 </head>
@@ -90,7 +93,7 @@
     <p class="sub">読み込んでも、いまある料理は消えません。足りない料理と記録だけが追加されます。</p>
   </details>
 
-  <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button id="toastBtn" hidden>元に戻す</button></div>
+  <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button id="toastBtn" hidden onclick="undoDelete()">削除を戻す</button></div>
 <script>
   // 料理: [{ id, name, tags }]。公開当初からの形式なので変えない(CLAUDE.md参照)。
   const KEY = 'kondate.dishes';
@@ -114,7 +117,10 @@
       if (data === null) return [];
     } catch { /* 下で退避する */ }
     // 読めないデータは、次の保存で上書きされる前に退避しておく
-    if (localStorage.getItem(key + '.broken') === null) write(key + '.broken', raw);
+    let n = 1;
+    const slot = () => key + '.broken' + (n > 1 ? n : '');
+    while (![null, raw].includes(localStorage.getItem(slot()))) n++;
+    if (localStorage.getItem(slot()) === null) write(slot(), raw);
     return [];
   }
   function write(key, text) {
@@ -151,19 +157,30 @@
     return days === 0 ? '今日つくる' : days === 1 ? '前回:昨日' : `前回:${days}日前`;
   }
 
+  // 元に戻せる削除 [{ dish, index }]。お知らせが消えるまで、続けて削除しても別の操作をしても残す。
+  let undos = [];
   let toastTimer;
-  function showToast(text, undo) {
+  function showToast(text) {
     $('toastText').textContent = text;
-    $('toastBtn').hidden = !undo;
-    $('toastBtn').onclick = () => { $('toast').hidden = true; undo(); };
+    $('toastBtn').hidden = undos.length === 0;
     $('toast').hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { $('toast').hidden = true; }, 8000);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; undos = []; }, 8000);
+  }
+  function short(name) {
+    const c = Array.from(name);
+    return c.length > 8 ? c.slice(0, 8).join('') + '…' : name;
+  }
+  // 一覧より上の高さが変わっても、見ていた行の位置を保つ(続けて押したとき隣の行に当たるのを防ぐ)
+  function keepList(change) {
+    const top = $('list').getBoundingClientRect().top;
+    change();
+    if (scrollY > 0) scrollBy(0, $('list').getBoundingClientRect().top - top);
   }
 
   // タグ欄でEnter → 入力をタグとして確定
   function onTagKey(e) {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.isComposing) { // 日本語変換の確定は除く
       e.preventDefault();
       commitTags();
     }
@@ -222,7 +239,7 @@
     if (!activeTags.every(t => tags.includes(t))) activeTags = [];
     nameEl.focus();
     render();
-    showToast(`「${name}」を登録しました`);
+    showToast(`「${short(name)}」を登録しました`);
   }
 
   function deleteDish(id) {
@@ -231,14 +248,20 @@
     if (index < 0) { render(); return; }
     const [removed] = dishes.splice(index, 1);
     if (!save(dishes)) return;
-    render();
-    // 記録(LOG_KEY)は残してあるので、料理を戻せば「前回」も元どおりになる
-    showToast(`「${removed.name}」を削除しました`, () => {
-      const now = load();
-      now.splice(index, 0, removed);
-      save(now);
-      render();
-    });
+    undos.push({ dish: removed, index });
+    keepList(render);
+    showToast(`「${short(removed.name)}」を削除しました`);
+  }
+  // 記録(LOG_KEY)は削除時も残してあるので、料理を戻せば「前回」も元どおりになる
+  function undoDelete() {
+    const { dish, index } = undos[undos.length - 1];
+    const dishes = load();
+    dishes.splice(index, 0, dish);
+    if (!save(dishes)) return;
+    undos.pop();
+    keepList(render);
+    if (undos.length) showToast(`「${short(dish.name)}」を戻しました`);
+    else $('toast').hidden = true;
   }
 
   function setToday(id, on) {
@@ -246,7 +269,7 @@
     const log = loadLog().filter(e => !(isLog(e) && e.date === t && e.dishId === id));
     if (on) log.push({ date: t, dishId: id });
     saveLog(log);
-    render();
+    keepList(render);
   }
 
   // おまかせ: 表示中の料理のうち、しばらくつくっていない順に1つずつ提示する

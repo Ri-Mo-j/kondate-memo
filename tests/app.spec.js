@@ -121,7 +121,7 @@ test('間違えて削除しても、順番も記録も元に戻せる', async ({
   await page.getByRole('button', { name: '親子丼を今日つくる' }).tap();
   await page.getByRole('button', { name: '親子丼を削除' }).tap();
   await expect(names(page)).toHaveText(['肉じゃが', 'タンドリーチキン']);
-  await page.getByRole('button', { name: '元に戻す' }).tap();
+  await page.getByRole('button', { name: '削除を戻す' }).tap();
   expect(await stored(page, 'kondate.dishes')).toEqual(DISHES);
   await expect(page.locator('#todayList .name')).toHaveText(['親子丼']);
 });

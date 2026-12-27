@@ -26,6 +26,7 @@ self.addEventListener('fetch', e => {
   if (!URLS.includes(key)) return;
 
   const network = fetch(e.request).then(async res => {
+    await res.clone().blob(); // 受信の途中で切れた応答は、失敗として扱う
     // 保存に失敗しても(容量不足など)、表示は止めない
     if (res.ok) await caches.open(CACHE).then(c => c.put(key, res.clone())).catch(() => {});
     return res;

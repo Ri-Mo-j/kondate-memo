@@ -2,50 +2,185 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>献立メモ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#fafaf7">
+<meta name="apple-mobile-web-app-title" content="献立メモ">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 16px; background: #fafaf7; color: #222; }
-  h1 { font-size: 1.3rem; }
-  input { width: 100%; padding: 10px; margin: 6px 0; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
-  button { padding: 10px 16px; border: none; border-radius: 8px; background: #3a7; color: #fff; font-size: 1rem; cursor: pointer; }
-  ul { list-style: none; padding: 0; }
-  li { background: #fff; border: 1px solid #eee; border-radius: 8px; padding: 10px 12px; margin: 8px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-  .tag { font-size: 0.75rem; background: #eef6f1; color: #2a6; padding: 2px 8px; border-radius: 999px; }
+  :root { --green: #1d7650; --pale: #e6f3ec; --line: #ddd; --sub: #666; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; background: #fafaf7; color: #222;
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); overflow-wrap: anywhere;
+    overflow-anchor: none; /* 位置の補正はkeepList()に統一する(iPhoneには自動補正がない版がある) */ }
+  h1 { font-size: 1.3rem; margin: 4px 0 12px; }
+  h2 { font-size: 1rem; margin: 0; }
+  p { margin: 8px 0; }
+  input, textarea { width: 100%; padding: 10px; margin: 6px 0; border: 1px solid #aaa; border-radius: 8px; font: inherit; font-size: 1rem; }
+  /* 指で押しやすい大きさ(44px)をボタンと入力欄で確保する */
+  input { min-height: 44px; }
+  button, summary { min-height: 44px; min-width: 44px; font: inherit; cursor: pointer; touch-action: manipulation; }
+  button { padding: 8px 14px; border: 1px solid var(--green); border-radius: 8px; background: #fff; color: var(--green); }
+  button.main { background: var(--green); color: #fff; }
+  button.plain { border-color: transparent; background: none; }
+  button.del { color: #b33; }
+  ul { list-style: none; padding: 0; margin: 8px 0; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  li > div:first-child { min-width: 0; }
+  #list li { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  #list li.empty { display: block; color: var(--sub); text-align: center; padding: 24px 12px; }
+  .actions { display: flex; flex-shrink: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .today { background: var(--pale); border-radius: 12px; padding: 14px; }
+  .today .name { font-size: 1.15rem; }
   .name { font-weight: 600; }
-  .del { background: none; color: #c44; font-size: 0.85rem; padding: 4px; }
-  .empty { color: #999; text-align: center; padding: 24px 0; }
-  /* 入力中のタグ（チップ）表示 */
+  .sub { font-size: 0.8rem; color: var(--sub); }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .tag { font-size: 0.75rem; background: var(--pale); color: var(--green); padding: 2px 8px; border-radius: 999px; }
+  details { margin: 12px 0; border-top: 1px solid var(--line); }
+  summary { display: list-item; padding: 10px 0; color: var(--green); font-weight: 600; }
+  .filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .filter button { border-radius: 999px; }
+  .filter button[aria-pressed="true"] { background: var(--green); color: #fff; }
+  /* 入力中のタグ(チップ)表示 */
   .pending-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; background: #eef6f1; color: #2a6; padding: 4px 6px 4px 10px; border-radius: 999px; }
-  .chip-x { background: none; color: #2a6; border: none; font-size: 1rem; line-height: 1; padding: 0 2px; cursor: pointer; border-radius: 999px; }
-  .chip-x:hover { color: #c44; }
+  .chip { display: inline-flex; align-items: center; font-size: 0.9rem; background: var(--pale); color: var(--green); padding-left: 12px; border-radius: 999px; }
+  .chip-x { border: none; background: none; }
+  .toast { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 568px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #222; color: #fff; border-radius: 8px; padding: 8px 14px; min-height: 60px; }
+  /* 3行までに収め、下の余白(88px)からはみ出して操作を隠さないようにする */
+  #toastText { font-size: 0.9rem; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .toast button { flex-shrink: 0; background: none; border-color: #fff; color: #fff; }
 </style>
 </head>
 <body>
   <h1>献立メモ</h1>
-  <input id="name" placeholder="料理名（例：肉じゃが）">
-  <input id="tags" placeholder="タグを入力してEnter（例：鶏 むね肉）" onkeydown="onTagKey(event)">
-  <div id="pendingTags" class="pending-tags"></div>
-  <button onclick="addDish()">登録する</button>
+  <section class="today" aria-labelledby="todayTitle">
+    <h2 id="todayTitle"></h2>
+    <ul id="todayList"></ul>
+    <p id="todayEmpty">まだ決まっていません</p>
+    <div id="suggestion" hidden>
+      <p><span class="name" id="suggestName"></span><br><span class="sub" id="suggestInfo"></span></p>
+      <div class="row">
+        <button class="main" onclick="acceptSuggestion()">これにする</button>
+        <button id="nextSuggest" onclick="nextSuggestion()">ほかの候補</button>
+        <button class="plain" onclick="closeSuggestion()">やめる</button>
+      </div>
+    </div>
+    <button id="suggestBtn" onclick="nextSuggestion()">おまかせで選ぶ</button>
+  </section>
+
+  <details id="addForm">
+    <summary>料理を登録</summary>
+    <input id="name" placeholder="料理名(例:肉じゃが)" aria-label="料理名">
+    <input id="tags" placeholder="タグを入力してEnter(例:鶏 むね肉)" aria-label="タグ" onkeydown="onTagKey(event)">
+    <div id="pendingTags" class="pending-tags"></div>
+    <button class="main" onclick="addDish()">登録する</button>
+  </details>
+
+  <div id="filter" class="filter" role="group" aria-label="タグで絞り込む"></div>
   <ul id="list"></ul>
+
+  <details id="backup">
+    <summary>バックアップ・引っ越し</summary>
+    <p>料理と記録はこの端末の中だけに保存されています。iPhoneでは、Safariとホーム画面のアプリで保存場所が別です。Safariでコピーし、ホーム画面のアプリで貼り付けて読み込むと移せます。</p>
+    <button onclick="copyBackup()">データをコピー</button>
+    <textarea id="backupText" rows="4" placeholder="コピーしたデータをここに貼り付け" aria-label="バックアップデータ"></textarea>
+    <button onclick="importBackup()">読み込む</button>
+    <p class="sub">読み込んでも、いまある料理は消えません。足りない料理と記録だけが追加されます。</p>
+  </details>
+
+  <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button id="toastBtn" hidden onclick="undoDelete()">削除を戻す</button></div>
 <script>
+  // 料理: [{ id, name, tags }]。公開当初からの形式なので変えない(CLAUDE.md参照)。
   const KEY = 'kondate.dishes';
+  // つくる記録: [{ date: 'YYYY-MM-DD', dishId }]。旧版に影響しないよう別キーに置く。
+  const LOG_KEY = 'kondate.log';
+  const $ = id => document.getElementById(id);
+
   // 登録前に「たまっている」タグ。確定するとここに入りチップ表示される。
   let pendingTags = [];
+  // 絞り込み中のタグ。保存しない(起動時は常に全件)。
+  let activeTags = [];
+  // おまかせで提示中の料理id
+  let suggestedId = null;
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || []; }
-    catch { return []; }
+  function readArray(key) {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return [];
+    try {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) return data;
+      if (data === null) return [];
+    } catch { /* 下で退避する */ }
+    // 読めないデータは、次の保存で上書きされる前に退避しておく
+    let n = 1;
+    const slot = () => key + '.broken' + (n > 1 ? n : '');
+    while (![null, raw].includes(localStorage.getItem(slot()))) n++;
+    if (localStorage.getItem(slot()) === null) write(slot(), raw);
+    return [];
   }
-  function save(dishes) {
-    localStorage.setItem(KEY, JSON.stringify(dishes));
+  function write(key, text) {
+    try { localStorage.setItem(key, text); return true; }
+    catch { showToast('保存できませんでした。端末の空き容量を確認してください'); return false; }
+  }
+  // 保存されている配列をそのまま返す(想定外の要素も消さずに残す)
+  function load() { return readArray(KEY); }
+  function save(dishes) { return write(KEY, JSON.stringify(dishes)); }
+  function loadLog() { return readArray(LOG_KEY); }
+  function saveLog(log) { return write(LOG_KEY, JSON.stringify(log)); }
+
+  // 画面に出せる料理だけを取り出す
+  function isDish(d) { return !!d && typeof d === 'object' && typeof d.name === 'string'; }
+  function isLog(e) { return !!e && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.dishId !== undefined; }
+  function dishTags(d) { return Array.isArray(d.tags) ? d.tags.filter(t => typeof t === 'string') : []; }
+
+  // 端末の地域の日付。toISOString()はUTCなので、日本の朝に前日になってしまう。
+  function today() {
+    const d = new Date();
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  }
+  // 料理ごとの、最後につくった日
+  function lastDates() {
+    const last = new Map(), t = today();
+    loadLog().filter(isLog).forEach(e => {
+      if (e.date <= t && e.date > (last.get(e.dishId) || '')) last.set(e.dishId, e.date);
+    });
+    return last;
+  }
+  function lastLabel(date) {
+    if (!date) return '';
+    const days = Math.round((Date.parse(today()) - Date.parse(date)) / 86400000);
+    return days === 0 ? '今日つくる' : days === 1 ? '前回:昨日' : `前回:${days}日前`;
+  }
+
+  // 元に戻せる削除 [{ dish, index }]。お知らせが消えるまで、続けて削除しても別の操作をしても残す。
+  let undos = [];
+  let toastTimer;
+  function showToast(text) {
+    $('toastText').textContent = text;
+    $('toastBtn').hidden = undos.length === 0;
+    $('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; undos = []; }, 8000);
+  }
+  function short(name) {
+    const c = Array.from(name);
+    return c.length > 8 ? c.slice(0, 8).join('') + '…' : name;
+  }
+  // 一覧より上の高さが変わっても、見ていた行の位置を保つ(続けて押したとき隣の行に当たるのを防ぐ)
+  function keepList(change) {
+    const top = $('list').getBoundingClientRect().top;
+    change();
+    if (scrollY > 0) scrollBy(0, $('list').getBoundingClientRect().top - top);
   }
 
   // タグ欄でEnter → 入力をタグとして確定
   function onTagKey(e) {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.isComposing) { // 日本語変換の確定は除く
       e.preventDefault();
       commitTags();
     }
@@ -96,56 +231,210 @@
     const tags = pendingTags.slice();
     const dishes = load();
     dishes.push({ id: Date.now(), name, tags });
-    save(dishes);
+    if (!save(dishes)) return; // 入力は残す
     nameEl.value = '';
     pendingTags = [];      // たまっていたタグをクリア
     renderPendingTags();   // チップ表示もクリア
+    // 登録した料理が絞り込みで隠れるなら、絞り込みを解除して見せる
+    if (!activeTags.every(t => tags.includes(t))) activeTags = [];
     nameEl.focus();
     render();
+    showToast(`「${short(name)}」を登録しました`);
   }
 
   function deleteDish(id) {
-    save(load().filter(d => d.id !== id));
+    const dishes = load();
+    const index = dishes.findIndex(d => isDish(d) && d.id === id);
+    if (index < 0) { render(); return; }
+    const [removed] = dishes.splice(index, 1);
+    if (!save(dishes)) return;
+    undos.push({ dish: removed, index });
+    keepList(render);
+    showToast(`「${short(removed.name)}」を削除しました`);
+  }
+  // 記録(LOG_KEY)は削除時も残してあるので、料理を戻せば「前回」も元どおりになる
+  function undoDelete() {
+    const { dish, index } = undos[undos.length - 1];
+    const dishes = load();
+    // 削除後にバックアップから同じ料理が戻っていたら、二重にしない
+    if (!dishes.some(d => isDish(d) && d.id === dish.id)) dishes.splice(index, 0, dish);
+    if (!save(dishes)) return;
+    undos.pop();
+    keepList(render);
+    // 最後の1件でもお知らせは残す。すぐ消すと、押しすぎたとき下の「削除」に当たる
+    showToast(`「${short(dish.name)}」を戻しました`);
+  }
+
+  function setToday(id, on) {
+    const t = today();
+    const log = loadLog().filter(e => !(isLog(e) && e.date === t && e.dishId === id));
+    if (on) log.push({ date: t, dishId: id });
+    saveLog(log);
+    keepList(render);
+  }
+
+  // おまかせ: 表示中の料理のうち、しばらくつくっていない順に1つずつ提示する
+  function candidates() {
+    const last = lastDates(), t = today();
+    return visibleDishes().filter(d => last.get(d.id) !== t)
+      .sort((a, b) => (last.get(a.id) || '').localeCompare(last.get(b.id) || ''));
+  }
+  function nextSuggestion() {
+    const c = candidates();
+    if (!c.length) return;
+    suggestedId = c[(c.findIndex(d => d.id === suggestedId) + 1) % c.length].id;
     render();
+  }
+  function closeSuggestion() { suggestedId = null; render(); }
+  function acceptSuggestion() {
+    const id = suggestedId;
+    suggestedId = null;
+    setToday(id, true);
+  }
+
+  function toggleTag(tag) {
+    activeTags = activeTags.includes(tag) ? activeTags.filter(t => t !== tag) : [...activeTags, tag];
+    render();
+  }
+  function clearFilter() { activeTags = []; render(); }
+  function visibleDishes() {
+    return load().filter(isDish).filter(d => activeTags.every(t => dishTags(d).includes(t)));
+  }
+
+  async function copyBackup() {
+    const text = JSON.stringify({ app: 'kondate-memo', version: 1, dishes: load(), log: loadLog() });
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('コピーしました。メモアプリなどに貼り付けて保存できます');
+    } catch {
+      $('backupText').value = text;
+      $('backupText').select();
+      showToast('自動でコピーできませんでした。選択中の文字をコピーしてください');
+    }
+  }
+
+  function importBackup() {
+    let data;
+    try { data = JSON.parse($('backupText').value); } catch { /* 下で知らせる */ }
+    if (!data || data.app !== 'kondate-memo' || !Array.isArray(data.dishes)) {
+      showToast('読み込めませんでした。コピーしたデータ全体を貼り付けてください');
+      return;
+    }
+    const dishes = load();
+    const ids = new Set(dishes.filter(isDish).map(d => d.id));
+    let added = 0;
+    data.dishes.filter(d => isDish(d) && d.id !== undefined).forEach(d => {
+      if (ids.has(d.id)) return;
+      ids.add(d.id);
+      dishes.push(d);
+      added++;
+    });
+    const log = loadLog();
+    const logKey = e => JSON.stringify([e.date, e.dishId]);
+    const seen = new Set(log.filter(isLog).map(logKey));
+    (Array.isArray(data.log) ? data.log : []).filter(isLog).forEach(e => {
+      if (seen.has(logKey(e))) return;
+      seen.add(logKey(e));
+      log.push(e);
+    });
+    if (!save(dishes) || !saveLog(log)) { render(); return; }
+    $('backupText').value = '';
+    render();
+    showToast(added ? `${added}品を追加しました` : '新しい料理はありませんでした');
+  }
+
+  function el(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function button(text, className, label, onclick) {
+    const b = el('button', className, text);
+    b.type = 'button';
+    if (label) b.setAttribute('aria-label', label);
+    b.onclick = onclick;
+    return b;
+  }
+
+  function renderToday(dishes, last) {
+    const now = new Date(), t = today();
+    $('todayTitle').textContent = `今日の献立 ${now.getMonth() + 1}月${now.getDate()}日(${'日月火水木金土'[now.getDay()]})`;
+    const chosen = dishes.filter(d => last.get(d.id) === t);
+    $('todayList').replaceChildren(...chosen.map(d => {
+      const li = el('li');
+      li.append(el('div', 'name', d.name), button('取り消す', 'plain', `${d.name}を今日の献立から取り消す`, () => setToday(d.id, false)));
+      return li;
+    }));
+    const options = candidates();
+    const s = options.find(d => d.id === suggestedId);
+    if (!s) suggestedId = null;
+    $('todayEmpty').hidden = chosen.length > 0 || !!s;
+    $('suggestion').hidden = !s;
+    $('suggestBtn').hidden = !!s || options.length === 0;
+    $('nextSuggest').hidden = options.length < 2;
+    if (s) {
+      $('suggestName').textContent = s.name;
+      $('suggestInfo').textContent = lastLabel(last.get(s.id)) || 'まだ記録がありません';
+    }
+  }
+
+  function renderFilter(dishes) {
+    const all = [...new Set(dishes.flatMap(dishTags))];
+    activeTags = activeTags.filter(t => all.includes(t)); // 料理の削除で消えたタグは外す
+    const chips = all.map(t => {
+      const b = button(t, '', '', () => toggleTag(t));
+      b.setAttribute('aria-pressed', activeTags.includes(t));
+      return b;
+    });
+    if (activeTags.length) chips.push(button('クリア', 'plain', '', clearFilter));
+    $('filter').replaceChildren(...chips);
+  }
+
+  function renderList(dishes, last) {
+    if (!dishes.length) {
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      $('list').replaceChildren(el('li', 'empty', 'まだ登録がありません' +
+        (standalone ? '。ブラウザで登録した料理は、下の「バックアップ・引っ越し」から移せます' : '')));
+      return;
+    }
+    const visible = visibleDishes();
+    if (!visible.length) {
+      $('list').replaceChildren(el('li', 'empty', '選んだタグをすべて持つ料理はありません'));
+      return;
+    }
+    const t = today();
+    $('list').replaceChildren(...visible.map(d => {
+      const li = el('li'), left = el('div'), actions = el('div', 'actions');
+      left.append(el('div', 'name', d.name));
+      if (dishTags(d).length) {
+        const tagWrap = el('div', 'tags');
+        tagWrap.append(...dishTags(d).map(x => el('span', 'tag', x)));
+        left.append(tagWrap);
+      }
+      const isToday = last.get(d.id) === t;
+      if (last.has(d.id)) left.append(el('div', 'sub', lastLabel(last.get(d.id))));
+      if (!isToday) actions.append(button('今日つくる', '', `${d.name}を今日つくる`, () => setToday(d.id, true)));
+      actions.append(button('削除', 'plain del', `${d.name}を削除`, () => deleteDish(d.id)));
+      li.append(left, actions);
+      return li;
+    }));
   }
 
   function render() {
-    const list = document.getElementById('list');
-    const dishes = load();
-    if (dishes.length === 0) {
-      list.innerHTML = '<li class="empty">まだ登録がありません</li>';
-      return;
-    }
-    list.innerHTML = '';
-    dishes.forEach(d => {
-      const li = document.createElement('li');
-      const left = document.createElement('div');
-      const nameDiv = document.createElement('div');
-      nameDiv.className = 'name';
-      nameDiv.textContent = d.name;
-      left.appendChild(nameDiv);
-      if (d.tags.length) {
-        const tagWrap = document.createElement('div');
-        tagWrap.className = 'tags';
-        d.tags.forEach(t => {
-          const span = document.createElement('span');
-          span.className = 'tag';
-          span.textContent = t;
-          tagWrap.appendChild(span);
-        });
-        left.appendChild(tagWrap);
-      }
-      const delBtn = document.createElement('button');
-      delBtn.className = 'del';
-      delBtn.textContent = '削除';
-      delBtn.onclick = () => deleteDish(d.id);
-      li.appendChild(left);
-      li.appendChild(delBtn);
-      list.appendChild(li);
-    });
+    const dishes = load().filter(isDish), last = lastDates();
+    renderFilter(dishes); // activeTagsを整えるので最初に呼ぶ
+    renderToday(dishes, last);
+    renderList(dishes, last);
   }
 
+  $('addForm').open = load().filter(isDish).length === 0;
   render();
+  // 開いたまま日付が変わったとき・別タブで変更したときに表示を合わせる
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  window.addEventListener('storage', render);
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 未対応でもアプリは使える */ });
 </script>
 </body>
 </html>

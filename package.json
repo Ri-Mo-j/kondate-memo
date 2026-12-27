@@ -1,0 +1,12 @@
+{
+  "name": "kondate-memo",
+  "private": true,
+  "description": "テスト専用。アプリ本体はビルド不要で、npmの依存もない",
+  "scripts": {
+    "test": "playwright test",
+    "test:android": "playwright test --project=android"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
